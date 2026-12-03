@@ -17,14 +17,19 @@ const mocks = vi.hoisted(() => {
   const recordTaskCompletion = vi.fn((_taskId: number, _source: string, participants: { displayName: string }[]) => ({
     participants: participants.map((participant) => participant.displayName),
   }))
+  const createBacklogPullRequest = vi.fn()
 
-  return { update, set, updateWhere, returning, select, from, selectWhere, orderBy, insert, insertValues, insertReturning, recordTaskCompletion }
+  return { update, set, updateWhere, returning, select, from, selectWhere, orderBy, insert, insertValues, insertReturning, recordTaskCompletion, createBacklogPullRequest }
 })
 
 vi.mock('../db/index.js', () => ({
   db: { update: mocks.update, select: mocks.select, insert: mocks.insert },
 }))
 vi.mock('./task-completions.js', () => ({ recordTaskCompletion: mocks.recordTaskCompletion }))
+vi.mock('./backlog.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./backlog.js')>(),
+  createBacklogPullRequest: mocks.createBacklogPullRequest,
+}))
 
 import { handleCommand } from './commands.js'
 
@@ -131,5 +136,44 @@ describe('handleCommand', () => {
     await handleCommand(PREFIX, { author, content: '!dishes', channel_id: 'ch1' })
 
     expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it('creates a backlog item with the original title, description, and Discord author', async () => {
+    mocks.selectWhere.mockResolvedValueOnce([])
+    mocks.createBacklogPullRequest.mockResolvedValueOnce('https://github.com/owner/repo/pull/1')
+
+    const result = await handleCommand(PREFIX, {
+      author, content: '!FEATURE Better Dashboard | Show Plants | Tasks', channel_id: 'ch1',
+    })
+
+    expect(mocks.createBacklogPullRequest).toHaveBeenCalledWith({
+      title: 'Better Dashboard', description: 'Show Plants | Tasks', author: 'Test User',
+    })
+    expect(result).toContain('https://github.com/owner/repo/pull/1')
+  })
+
+  it('rejects invalid backlog input without making a GitHub request', async () => {
+    mocks.selectWhere.mockResolvedValueOnce([])
+    expect(await handleCommand(PREFIX, { author, content: '!feature Missing description', channel_id: 'ch1' })).toContain('Usage:')
+    mocks.selectWhere.mockResolvedValueOnce([])
+    expect(await handleCommand(PREFIX, { author, content: `!feature ${'x'.repeat(121)} | Description`, channel_id: 'ch1' })).toContain('Usage:')
+    mocks.selectWhere.mockResolvedValueOnce([])
+    expect(await handleCommand(PREFIX, { author, content: `!feature Title | ${'x'.repeat(1501)}`, channel_id: 'ch1' })).toContain('Usage:')
+    expect(mocks.createBacklogPullRequest).not.toHaveBeenCalled()
+  })
+
+  it('reports a backlog creation failure', async () => {
+    mocks.selectWhere.mockResolvedValueOnce([])
+    mocks.createBacklogPullRequest.mockRejectedValueOnce(new Error('Network failed'))
+    const result = await handleCommand(PREFIX, { author, content: '!feature Title | Description', channel_id: 'ch1' })
+    expect(result).toContain('Could not create')
+    expect(result).not.toContain('✅')
+  })
+
+  it('preserves an existing task named feature', async () => {
+    mocks.selectWhere.mockResolvedValueOnce([{ id: 8, name: 'Feature task', command: 'feature', snoozedUntil: null }])
+    const result = await handleCommand(PREFIX, { author, content: '!feature', channel_id: 'ch1' })
+    expect(result).toContain('Feature task')
+    expect(mocks.createBacklogPullRequest).not.toHaveBeenCalled()
   })
 })

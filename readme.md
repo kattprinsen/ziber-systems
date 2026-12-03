@@ -68,6 +68,11 @@ Members are auto-created the first time they use a Discord command. The **Member
 ### Discord reminders
 A daily scheduled job (8am) sends reminders for both plants and household tasks. Plant reminders include 💧 water and 😴 snooze buttons; task reminders include ✅ done and 😴 snooze buttons — all actionable directly from Discord without opening the app. On-demand tasks (no interval set) are never reminded. Plant and task reminders post to separate channels (`DISCORD_PLANT_CHANNEL_ID` / `DISCORD_TASK_CHANNEL_ID`). Reminders can also be triggered manually via `POST /api/discord/reminders/trigger`. A new reminder replaces the previous one for the same plant or task, so unresolved items never pile up in the channel.
 
+### Feature backlog
+Use the `feature` skill in VS Code to create a structured Markdown item in [`backlog/`](backlog/). For Discord, send `!feature Title | Description` (or use your configured command prefix). The bot creates a GitHub pull request containing the item and replies with its link. The PR must be reviewed and merged, then pulled locally, before the item appears in your checkout. The title is limited to 120 characters and the description to 1,500; remaining fields are marked for refinement. The existing [`backlog.md`](backlog.md) is unchanged.
+
+To enable Discord submissions, set `GITHUB_BACKLOG_REPOSITORY=owner/repo` and `GITHUB_BACKLOG_TOKEN` in `server/.env`. Use a fine-grained GitHub token scoped to that repository with **Contents: read and write** and **Pull requests: read and write** permissions; repository policy must also permit that account to open PRs. Restart the server after configuring it. The bot uses the repository's default branch. Anyone able to use existing bot commands can submit items, so only enable this in trusted Discord servers. Do not share sensitive information in submissions. If a task already uses the `feature` command, that task takes precedence; rename its command to enable backlog submissions. A failed submission may leave a branch behind; check the branch linked in the error before retrying.
+
 ### Activity feed
 The **Activity** page (`/activity`) shows a unified chronological feed of task completions and plant waterings — who did what, when, and via which source. Entries are grouped by date (Today / Yesterday / weekday) with an All / Tasks / Plants filter toggle.
 

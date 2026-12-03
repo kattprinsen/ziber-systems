@@ -3,6 +3,7 @@ import { db } from '../db/index.js'
 import { log } from '../logger.js'
 import { tasks } from '../db/schema.js'
 import { recordTaskCompletion } from './task-completions.js'
+import { BacklogError, createBacklogPullRequest } from './backlog.js'
 
 export interface GatewayMessage {
   author: { id: string; username: string; global_name?: string | null }
@@ -20,10 +21,34 @@ export interface GatewayMessage {
 export async function handleCommand(prefix: string, msg: GatewayMessage): Promise<string | null> {
   if (!msg.content.startsWith(prefix)) return null
 
-  const [cmd] = msg.content.slice(prefix.length).trim().toLowerCase().split(/\s+/)
+  const commandText = msg.content.slice(prefix.length).trim()
+  const [cmd] = commandText.toLowerCase().split(/\s+/)
   if (!cmd) return null
 
   const [task] = await db.select().from(tasks).where(eq(tasks.command, cmd))
+  if (!task && cmd === 'feature') {
+    const input = commandText.slice(cmd.length).trim()
+    const separator = input.indexOf('|')
+    const title = separator < 0 ? '' : input.slice(0, separator).trim()
+    const description = separator < 0 ? '' : input.slice(separator + 1).trim()
+    if (!title || !description || title.length > 120 || description.length > 1500) {
+      return `Usage: \`${prefix}feature Title | Description\` (title: 1–120 characters; description: 1–1500 characters).`
+    }
+    try {
+      const url = await createBacklogPullRequest({
+        title,
+        description,
+        author: msg.author.global_name ?? msg.author.username,
+      })
+      return `✅ Backlog pull request created: ${url}`
+    } catch (err) {
+      log.error({ err }, 'Failed to create Discord backlog item')
+      if (err instanceof BacklogError) {
+        return `❌ ${err.message}${err.branchUrl ? ` Check the branch before retrying: ${err.branchUrl}` : ''}`
+      }
+      return '❌ Could not create the backlog item. Check the server logs before retrying.'
+    }
+  }
   if (!task) {
     const all = await db.select({ command: tasks.command, name: tasks.name }).from(tasks).orderBy(asc(tasks.name))
     if (all.length === 0) return `❓ Unknown command \`${prefix}${cmd}\`. No tasks have been set up yet.`
